@@ -868,6 +868,50 @@ def test_a_long_number_inside_a_nested_object():
 
 # ----------------------------------------------------------------- Parquet
 
+@pytest.mark.parametrize("values, pick", [
+    ([1, None, 2, 1], "1"),
+    (pd.array([1, None, 2, 1], dtype="Int64"), "1"),
+    (["north", None, "south", "north"], "north"),
+])
+def test_blank_parquet_partition(registry, tmp_path, values, pick):
+    pytest.importorskip("pyarrow")
+    path = str(tmp_path / "parts.parquet")
+    original = pd.DataFrame({"row": [1, 2, 3, 4], "k": values})
+    step(registry, "io.write_parquet", {
+        "path": path, "partition_cols": "k", "engine": "pyarrow"}, table=original)
+    for type_id, params in (
+            ("io.read_parquet", {}),
+            ("io.read_file", {"engine": "pandas", "parquet_engine": "pyarrow"})):
+        table, _, _ = step(registry, type_id, {**params, "path": path})
+        assert cells(table.sort_values("row")) == cells(original)
+        for op, expected in [("==", [1, 4]), ("not in", [2, 3])]:
+            filtered, _, _ = step(registry, type_id, {
+                **params, "path": path, "columns": "row", "filters": f"k {op} {pick}"})
+            assert filtered.columns.tolist() == ["row"]
+            assert sorted(filtered["row"]) == expected
+
+
+def test_blank_in_a_nested_parquet_partition(registry, tmp_path):
+    pytest.importorskip("pyarrow")
+    path = tmp_path / "parts"
+    table = pd.DataFrame({"row": [1, 2, 3], "team": ["a", "b", "a"],
+                          "k": [1, 2, None]})
+    table.to_parquet(path, engine="pyarrow", index=False, partition_cols=["team", "k"])
+    result, _, _ = step(registry, "io.read_parquet", {
+        "path": str(path), "filters": "team == a", "dtype_backend": "numpy_nullable"})
+    assert cells(result.sort_values("row")) == (["row", "team", "k"],
+                                               [[1, "a", 1], [3, "a", None]])
+
+
+def test_parquet_without_blank_partitions_keeps_its_types(registry, tmp_path):
+    pytest.importorskip("pyarrow")
+    path = tmp_path / "parts"
+    pd.DataFrame({"row": [1, 2], "k": [10, 20]}).to_parquet(
+        path, engine="pyarrow", index=False, partition_cols=["k"])
+    result, _, _ = step(registry, "io.read_parquet", {"path": str(path)})
+    pd.testing.assert_frame_equal(result, pd.read_parquet(path, engine="pyarrow"))
+
+
 PARQUET = pd.DataFrame({
     "region": ["N", "S", "N", "E"], "units": [1, 20, 30, 4],
     "acct": ["00123", "00456", "123", "7"],

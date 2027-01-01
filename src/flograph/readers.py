@@ -919,9 +919,24 @@ def read_parquet(ctx, path, *, columns: str = "", filters: Sequence = (),
     how: dict[str, Any] = {"engine": engine}
     if dtype_backend != "default":
         how["dtype_backend"] = dtype_backend
+    schema = None
+    if (engine == "pyarrow" and isinstance(path, (str, os.PathLike))
+            and os.path.isdir(path)):
+        import pyarrow.dataset as ds
+        import pyarrow.parquet as pq
+
+        parts = pq.ParquetDataset(path)
+        schema = parts.schema
+        # Pyarrow can't combine the dictionaries for a partition column
+        # with blanks (flograph issue #243). Read plain values there,
+        # keeping row filters in the reader.
+        if len(parts.partitioning.schema) and any(
+                None in ds.get_partition_keys(part.partition_expression).values()
+                for part in parts.fragments):
+            how["partitioning"] = ds.HivePartitioning.discover(infer_dictionary=False)
     use: list = []
     if (columns or "").strip() or filters:
-        kinds = _parquet_kinds(source(), engine)
+        kinds = _parquet_kinds(source(), engine, schema)
         known = pd.DataFrame(columns=list(kinds))
         use = headings.find_all(known, columns, ctx, each=True)
         filters = [(label := headings.find(known, name), op,
@@ -955,7 +970,7 @@ def read_parquet(ctx, path, *, columns: str = "", filters: Sequence = (),
     return table
 
 
-def _parquet_kinds(source, engine: str) -> dict:
+def _parquet_kinds(source, engine: str, schema=None) -> dict:
     """{column: what it holds}: text, numbers, yes/no, a time zone's name or
     "" for moments, a date, or None for anything else."""
     import datetime as dt
@@ -986,8 +1001,9 @@ def _parquet_kinds(source, engine: str) -> dict:
             return dt.datetime, of.tz
         return "text" if (arrow.is_string(of) or arrow.is_large_string(of)
                           ) else None
-    return {field.name: kind(field.type)
-            for field in pq.ParquetDataset(source).schema}
+    if schema is None:
+        schema = pq.ParquetDataset(source).schema
+    return {field.name: kind(field.type) for field in schema}
 
 
 def _filter_value(label, kind, value):

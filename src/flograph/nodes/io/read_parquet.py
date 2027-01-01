@@ -5,7 +5,8 @@ supports, pyarrow or fastparquet — both come with the 'parquet' extra, and
 either can be installed from Tools > Manage Packages. **Engine** picks
 between them; **auto** prefers pyarrow and falls back to fastparquet.
 Install one into a running app and flograph must be restarted before the
-node can use it.
+node can use it. With pyarrow, give the top folder of a partitioned table
+to read it together, including rows with a blank partition value.
 
 Row filters push down to the reader so filtered row groups are never
 loaded: one `column op value` per line (ops: == != < <= > >= in
@@ -26,7 +27,7 @@ read itself cheaper.
 NODE = {
     "label": "Read Parquet",
     "category": "IO",
-    "version": "1.1",
+    "version": "1.2",
     "inputs": [],
     "outputs": [("table", "dataframe")],
 }

@@ -66,6 +66,8 @@ a report page to HTML or PDF whenever the flow runs, by itself too if you
 [[Scheduled Flows|schedule]] it. **Write Parquet** with **Partition by**
 filled in makes a folder for each value, such as each month; a run replaces
 the folders for the values in its table and leaves the others as they are.
+With pyarrow, **Read Parquet** can read the top folder as one table. If some
+rows have a blank partition value, they come back with that cell blank.
 **Write Icon** turns any
 picture into a Windows .ico with every size from 16 to 256 pixels. **Read … (Folder)** reads a
 directory as one stacked table; **Watch Folder** hands on only the files

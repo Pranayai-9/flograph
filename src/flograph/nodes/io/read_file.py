@@ -47,7 +47,7 @@ in that this format has no use for, the log says so.
 NODE = {
     "label": "Read File",
     "category": "IO",
-    "version": "1.1",
+    "version": "1.2",
     "inputs": [],
     "outputs": [("table", "dataframe")],
 }
