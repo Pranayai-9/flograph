@@ -120,7 +120,7 @@ from typing import Any, Iterable, Optional
 NODE = {
     "label": "Chart per Value (Plotly)",
     "category": "Viz",
-    "version": "2.3",
+    "version": "2.5",
     "card": "webview",
     "inputs": [("table", "dataframe"),
                ("compare", "dataframe", {"optional": True}),
@@ -2001,10 +2001,64 @@ def _settings_alone(params, layers, rules: str):
     _style_scale(params, fig)
     _apply_styling(fig, params)
     chart_rules = _chart_rules()
+    if chart_rules is None:     # an older flograph
+        return fig
     found, _ = chart_rules.parse(f"{rules}\n{params.get('chart_rules') or ''}")
     chart_rules.apply_rules(fig, [rule for rule in found if rule.kind in (
         "axis", "refline", "layout")])
     return fig
+
+
+def _resolve_log(values, layers, rules: str) -> dict[str, bool]:
+    """Let Plotly Express see the final scale before it sets the bounds.
+
+    A log range is stored in powers of ten, a linear one in amounts.
+    Where no scale is set later, the chart's own log tick stands.
+    """
+    if not (rules or values.get("chart_rules") or values.get("layout_json")
+            or any("log_x" in layer or "log_y" in layer
+                   or "layout_json" in layer for layer in layers)):
+        return {}
+    if not (values.get("shared_scale") or any(
+            _as_bound(values.get(name)) is not None for name in _RANGES)):
+        return {}
+    # The chart's Min and Max are the bounds to convert. Only a range
+    # supplied by the style, layout or rules should replace them.
+    params = {key: value for key, value in values.items() if key not in _RANGES}
+    settings = _settings_alone(params, layers, rules)
+    accepted = _KIND_ARGS.get(values.get("kind", "line"), ())
+    facets = {}
+    for axis, select in (("x", settings.select_xaxes),
+                         ("y", settings.select_yaxes)):
+        name = f"log_{axis}"
+        if name not in accepted:
+            continue
+        scale = settings.layout[f"{axis}axis"].type
+        if scale is not None:
+            values[name] = scale == "log"
+        # Express takes one scale per direction. A facet with its own type
+        # needs the same bounds in different units. Leave a right axis alone.
+        if values.get("facet_col") or values.get("facet_row"):
+            other = "linear" if values.get(name) else "log"
+            for facet in select(selector={"type": other}):
+                if not facet.overlaying and facet.range is None:
+                    facets[facet.plotly_name] = other == "log"
+    return facets
+
+
+def _facet_ranges(fig, facets, ranges) -> None:
+    """Pin a facet on its own scale before explicit style and rule ranges win."""
+    import math
+
+    for key, log in facets.items():
+        arg = f"range_{key[0]}"
+        if key not in fig.layout or arg not in ranges:
+            continue
+        bounds = ranges[arg]
+        if log and bounds is not None:
+            _log_range(bounds, arg, {_RANGE_LOG[arg]: True})
+            bounds = [math.log10(end) for end in bounds]
+        fig.layout[key].range = bounds
 
 
 def _keep_names(fig, table, kwargs: dict, known: dict) -> None:
@@ -2250,6 +2304,7 @@ def run(ctx, table, compare=None, style=None):
     # panel would take that away.
     style_layers, style_rules = _incoming_style(ctx.params, style,
                                                 skip=("title",))
+    facets = _resolve_log(values, style_layers, style_rules)
     # The two range boxes are this node's own shared-scale controls, so
     # they are kept away from the figure's plain axis range below.
     values.update(min_y="", max_y="")
@@ -2289,15 +2344,19 @@ def run(ctx, table, compare=None, style=None):
     scalable = bool(y) and kind not in _DISTRIBUTION_KINDS
     shared = bool(ctx.params.get("shared_scale", True)) and scalable
 
-    # one scale across every chart, so the panels can be compared by eye —
-    # which is usually the entire reason for splitting a chart up
-    limits = None
-    if not scalable:
-        # nothing to derive from a distribution the figure works out for
-        # itself, but both ends pinned by hand still bounds it
-        limits = _y_limits(None, min_y, max_y)
-    elif shared:
-        limits = _y_limits(_data_extent(table, y, stacked, log), min_y, max_y)
+    mixed_y = any(key.startswith("y") for key in facets)
+
+    def limits_for(frame, use_log):
+        # Each scale needs its own padding at a free end. Even when the
+        # chart has no extent to measure, both ends can be pinned by hand.
+        extent = (_data_extent(frame, y, stacked, use_log)
+                  if frame is not None else None)
+        return _y_limits(extent, min_y, max_y)
+
+    # One scale across every chart, so the panels can be compared by eye.
+    rows = table if shared else None
+    limits = limits_for(rows, log)
+    other_limits = limits_for(rows, not log) if mixed_y else None
 
     title = str(ctx.params.get("title") or "").strip()
     # The stack sizes each cell itself; a figure that insists on its own
@@ -2323,11 +2382,14 @@ def run(ctx, table, compare=None, style=None):
             # each chart keeps its own scale, but the pinned end holds —
             # measured on this group's rows, since there is no shared
             # extent to take the free end from
-            limits = _y_limits(_data_extent(group, y, stacked, log),
-                               min_y, max_y)
+            limits = limits_for(group, log)
+            if mixed_y:
+                other_limits = limits_for(group, not log)
         if limits is not None:
             figure.update_yaxes(range=[math.log10(end) for end in limits]
                                 if log else list(limits))
+        if facets:
+            _facet_ranges(figure, facets, dict(kwargs, range_y=other_limits))
         figure.update_layout(**layout)
         # The wired style is the base; this node's own styling and rules
         # go on top of it, so what is set here wins.

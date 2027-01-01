@@ -443,6 +443,92 @@ class TestTheStyleInput:
         assert tuple(figure.layout.yaxis.range) == (0, 2)
 
     @both
+    @pytest.mark.parametrize("style_params, settings", [
+        ({"log_x": "on", "log_y": "on"}, {}),
+        ({"chart_rules": "axis x log"}, {"chart_rules": "axis y log"}),
+        ({}, {"layout_json": '{"xaxis": {"type": "log"}}', "log_y": True}),
+    ])
+    def test_the_charts_bounds_on_inherited_log_axes(
+            self, registry, type_id, table, style_params, settings):
+        """Min and Max are amounts even when the scale comes later (#173)."""
+        style = _style(registry, style_params) if style_params else None
+        params = {"kind": "line", "x": "units", "y": "units",
+                  "min_x": "1", "max_x": "100",
+                  "min_y": "10", "max_y": "1000", **settings}
+        result = _styled(registry, type_id, params, table, style)
+        for fig in result if type_id == PER_VALUE else [result]:
+            assert fig.layout.xaxis.type == fig.layout.yaxis.type == "log"
+            assert fig.layout.xaxis.range == pytest.approx((0, 2))
+            assert fig.layout.yaxis.range == pytest.approx((1, 3))
+
+    @both
+    def test_a_linear_facet_keeps_its_own_bounds(self, registry, type_id, table):
+        params = {"kind": "line", "x": "units", "facet_col": "city",
+                  "min_x": "10", "max_x": "1000",
+                  "layout_json": '{"xaxis": {"type": "log", "range": [0, 4]},'
+                                 ' "xaxis2": {"matches": null, "type": "linear"}}'}
+        fig = _fig(registry, type_id, params, table)
+        assert fig.layout.xaxis.type == "log"
+        assert fig.layout.xaxis.range == (0, 4)
+        assert fig.layout.xaxis2.type == "linear"
+        assert fig.layout.xaxis2.range == (10, 1000)
+
+    @both
+    @pytest.mark.parametrize("wired", [False, True])
+    def test_only_the_second_facet_is_log(self, registry, type_id, table, wired):
+        params = {"kind": "line", "facet_row": "city",
+                  "min_y": "10", "max_y": "1000"}
+        layout = {"layout_json": '{"yaxis2": {"matches": null, "type": "log"}}'}
+        style = _style(registry, layout) if wired else None
+        if not wired:
+            params.update(layout)
+        fig = _first(_styled(registry, type_id, params, table, style))
+        assert fig.layout.yaxis.type != "log"
+        assert fig.layout.yaxis.range == (10, 1000)
+        assert fig.layout.yaxis2.type == "log"
+        assert fig.layout.yaxis2.range == pytest.approx((1, 3))
+        params["chart_rules"] = 'layout {"yaxis2": {"range": [0, 4]}}'
+        fig = _first(_styled(registry, type_id, params, table, style))
+        assert fig.layout.yaxis2.range == (0, 4)
+
+    @pytest.mark.parametrize("shared", [True, False])
+    def test_each_facet_pads_its_free_end_on_its_own_scale(
+            self, registry, table, shared):
+        params = {"facet_row": "city", "shared_scale": shared, "max_y": "1000"}
+        plain = _styled(registry, PER_VALUE, params, table, None)
+        params["layout_json"] = ('{"yaxis": {"type": "log"},'
+                                 ' "yaxis2": {"matches": null, "type": "linear"}}')
+        mixed = _styled(registry, PER_VALUE, params, table, None)
+        for expected, actual in zip(plain, mixed):
+            assert actual.layout.yaxis.range[1] == 3
+            assert actual.layout.yaxis2.range == expected.layout.yaxis2.range
+
+    def test_log_rule_pads_the_free_end_on_the_same_scale(self, registry, table):
+        params = {"max_y": "1000"}
+        own = _styled(registry, PER_VALUE, dict(params, log_y=True), table, None)
+        rule = _styled(registry, PER_VALUE, dict(params, chart_rules="axis y log"),
+                       table, None)
+        for expected, actual in zip(own, rule):
+            assert actual.layout.yaxis.range == expected.layout.yaxis.range
+
+    @both
+    def test_a_linear_rule_overrides_log(self, registry, type_id, table):
+        params = {"min_y": "10", "max_y": "1000", "log_y": True,
+                  "chart_rules": 'layout {"yaxis":{"type":"linear"}}'}
+        fig = _first(_styled(registry, type_id, params, table, None))
+        assert fig.layout.yaxis.type == "linear"
+        assert fig.layout.yaxis.range == (10, 1000)
+
+    @both
+    def test_a_later_style_can_turn_log_off(self, registry, type_id, table):
+        first = _style(registry, {"log_y": "on"})
+        style = _style(registry, {"log_y": "off"}, style=first)
+        params = {"min_y": "10", "max_y": "1000"}
+        fig = _first(_styled(registry, type_id, params, table, style))
+        assert fig.layout.yaxis.type == "linear"
+        assert fig.layout.yaxis.range == (10, 1000)
+
+    @both
     def test_the_reference_line_keeps_its_dash(self, registry, type_id,
                                                table):
         """Plotly Style calls it line_dash; the chart nodes ref_dash."""

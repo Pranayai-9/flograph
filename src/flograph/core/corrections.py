@@ -760,6 +760,12 @@ CORRECTIONS: tuple[Correction, ...] = (
                "A value that a control of the child flow doesn't take, such "
                "as 120 for a slider that ends at 100, was changed without a "
                "word, where the step now stops."),
+    Correction("flograph.viz.show_plotly", "2.8", "0.1.32",
+               "When a Plotly Style, layout or chart rule changed an axis "
+               "to or from a log scale, Min and Max still used the old scale."),
+    Correction("flograph.viz.chart_per_value_plotly", "2.5", "0.1.32",
+               "When a Plotly Style, layout or chart rule changed an axis "
+               "to or from a log scale, Min and Max still used the old scale."),
 )
 
 
