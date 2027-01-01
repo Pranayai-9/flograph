@@ -24,7 +24,8 @@ from ...core import ai_disclosure as disc
 from flograph.ui import theme as _theme  # noqa: E402
 
 _TIPS = {
-    disc.HIDDEN: "Flo never learns this column exists",
+    disc.HIDDEN: "Left out of what Flo is sent. At All my data, count it "
+                 "as included all the same",
     disc.NAME: "Flo sees the column's name and type",
     disc.VALUES: "Flo also sees the column's distinct values (the 100 most "
                  "common), so it can filter on them",

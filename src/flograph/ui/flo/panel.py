@@ -76,15 +76,16 @@ LEVEL_TIPS = {
        "the lowest and highest value, and what it looks like (emails, "
        "IDs…). Never rows.",
     3: "Everything: real rows (a sample with each table, and more when it "
-       "asks), every category's values, and error messages. "
-       "Hidden columns stay hidden.",
+       "asks), every category's values, and error messages. Count hidden "
+       "columns as included: Flo leaves out the ones it knows, but another "
+       "step, such as a Pivot, can carry their values on.",
 }
 # what the card says it sees, by level — short, plain, no jargon
 LEVEL_SEES = {
     0: "Only the flow's layout — nothing from your data.",
     1: "The flow and your column names — never rows.",
     2: "The flow, column names and summaries — never rows.",
-    3: "All your data, rows included — except hidden columns.",
+    3: "All your data, rows included. Count hidden columns as included too.",
 }
 AUTONOMY = ((ADVISE, "Advise", "Look at the flow and explain or suggest — "
              "it cannot change anything"),

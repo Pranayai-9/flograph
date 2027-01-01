@@ -37,8 +37,10 @@ send someone carries its rules with it.
   like (emails, IDs…).
 - **All my data** — the data itself: the first rows of each table, more
   rows when it asks (up to 200 at a time), the values of every category
-  column, and error messages. The most useful for analysing your data, and the one to think about before choosing it for an online
-  server.
+  column, and error messages. The most useful for analysing your data, and
+  the one to think about before choosing it for an online server. This is the
+  level of full trust: **count hidden columns as included**. Flo leaves out the
+  ones it knows, but a step such as a Pivot can carry their values on.
 
 Only **All my data** sends rows. Changing the level is an edit to the
 flow like any other — Ctrl+Z puts it back. Lowering it starts a fresh
@@ -46,8 +48,10 @@ chat, because every request repeats the conversation so far.
 
 **Columns…** — one choice per column:
 
-- **Hidden** — Flo never learns the column exists. It is left out of
-  everything sent, and its name goes as `<column>` wherever it turns up.
+- **Hidden** — the column is left out of what is sent, and its name goes as
+  `<column>` wherever it turns up. To keep a column's values back for certain,
+  choose **Nothing from my data**: a step such as a Pivot can make headings of
+  them, and headings go from **Column names** up.
 - **Name only** — the default.
 - **Name and values** — also its different values (the 100 most common),
   so Flo can filter on a category — a test name, a region — by its exact
@@ -56,10 +60,10 @@ chat, because every request repeats the conversation so far.
 The level is enforced by what Flo is *able* to ask for, not by asking it
 nicely: at Nothing it is not given the tool that reads columns at all.
 
-Whatever the settings, a **Hidden** column stays hidden (rows included),
-and the path in a file setting goes as its file name only. **Hidden** goes by
-the column's name. A column made from a hidden one under another name, by a
-formula, a rename or a Pivot, has to be hidden as well.
+Whatever the settings, the path in a file setting goes as its file name only.
+**Hidden** goes by the column's name. A column made from a hidden one under
+another name, by a formula, a rename or a Pivot, has to be hidden as well. At
+All my data, one that isn't is sent with its values.
 
 From **Column names** up, what you type into a setting, such as a filter's
 value, goes as you typed it. Only passwords, keys and the names of hidden

@@ -36,8 +36,11 @@ def will_see(level: int, privacy: disc.Privacy) -> list[str]:
                    "and the lowest and highest value")
     if level >= disc.FULL:
         out.append("Rows of your data — a sample with each table, and more "
-                   "when it asks (up to 200 at a time) — and error messages, "
-                   "without the values of hidden columns")
+                   "when it asks (up to 200 at a time) — and error messages")
+        out.append("Possibly the values of hidden columns too: Flo leaves out "
+                   "the ones it knows, but another step, such as a Pivot, can "
+                   "carry their values on. To keep a column back for certain, "
+                   "choose Nothing from my data")
     return out
 
 
@@ -45,8 +48,6 @@ def never_sees(level: int) -> list[str]:
     out = [disc.PATHS_NOTE, disc.PASSWORDS_NOTE]
     if level < disc.FULL:
         out.insert(0, "Any row of your data")
-    else:
-        out.insert(0, "Columns you set to Hidden")
     if level < disc.SCHEMA:
         out.insert(1, "Column names — they go as <column>, even in what you type")
     return out

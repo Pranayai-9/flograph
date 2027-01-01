@@ -38,8 +38,10 @@ used as one (`flograph.secrets` has the rules). One written into a sentence
 is not, and one that is an ordinary word is masked only where it was typed, so
 nothing here may promise "never". A `${env:NAME}` reference is not a secret
 and goes as it is. Below All my data, the cells an error message shows go as
-`<value>` (`Disclosure.error_text` has the rules). A Hidden column stays
-hidden at every level, rows included.
+`<value>` (`Disclosure.error_text` has the rules). A Hidden column is
+left out at every level, rows included, but All my data is the level of full
+trust: a step can carry such a column's values on under another name, so what
+people read there says to count hidden columns as included.
 
 No pandas at module level (the core is imported headless and must stay
 light); values are inspected by duck typing on what they offer.

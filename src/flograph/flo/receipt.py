@@ -162,8 +162,9 @@ class Receipt:
                        f"node{_s(self.code_nodes)}")
         paths = disc.PATHS_NOTE[0].lower() + disc.PATHS_NOTE[1:]
         if self.rows:
-            out.append(f"Rows of your data: {self.rows} (you chose All my data)")
-            out.append(f"Not sent: hidden columns, {paths}.")
+            out.append(f"Rows of your data: {self.rows} (you chose All my data, "
+                       "which can include values of hidden columns)")
+            out.append(f"Not sent: {paths}.")
         else:
             out.append(f"Not sent: rows of your data, {paths}.")
         out.append(
