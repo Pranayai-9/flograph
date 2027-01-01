@@ -4,18 +4,17 @@
 
 The folder is `flopy/` (legacy), the package is **`flograph`**. All imports, the CLI, and the pip package use `flograph`. `src/flopy/` is stale pre-rename code — never import from it. Always use `from flograph import ...`.
 
-## Git identity (before first public push)
+## Git identity
 
-The current git identity is the author's personal address (`dconrancpw@gmail.com`)
-and it is baked into the existing history. Before the repo goes public, switch to
-the project-appropriate identity and scrub history if anything personal has
-already been listed; an author email in git history is public forever.
+Everything public carries one address: **flograph@pm.me**. Nobody's personal
+address belongs in a commit, a file or a card.
 
 - License holder: **redthista** (matches LICENSE, the GitHub org, and git name).
-- Public email is **flograph@pm.me** — set `git config user.email "flograph@pm.me"`
-  **before** any future commits.
-- Verify with `git log --format='%an <%ae>'` before pushing that no commit
-  carries the personal address.
+- Set `git config user.email "flograph@pm.me"` **before** the first commit in
+  a new clone.
+- Verify with `git log --format='%an <%ae>'` before pushing. A merge or an
+  edit made on github.com uses the account's own address instead, so merge
+  pull requests here, with `git merge --no-ff`.
 - Ask before rewriting history (rebase/filter-branch/filter-repo); it changes
   commit hashes and invalidates existing clones.
 
@@ -257,7 +256,10 @@ notes/         # long-form write-ups and demo flows (bugs/plans/tests are board 
 
 ## Key documentation files
 
-- `README.md` — full project docs, canvas bindings, node library catalog
+- `README.md` — the short introduction on GitHub and PyPI (links and pictures
+  need full addresses there); its pictures: `python scripts/readme_shots.py`
+- `docs/Reference.md` — the long one: canvas bindings, node library catalog,
+  architecture
 - `src/flograph/docs/*.md` — the in-app handbook (Help ▸ Documentation / F1);
   GitHub-wiki-compatible Markdown, edited in the same commit as the feature
 - **The flograph project board** (https://github.com/users/redthista/projects/2)

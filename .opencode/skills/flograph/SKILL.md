@@ -22,7 +22,8 @@ folder is named `flopy` (legacy) but the package is `flograph`.
 | `pyproject.toml` | Package metadata, deps, scripts, build config (hatchling) |
 | `notes/issues.md` | Tracked bugs/tasks |
 | `notes/ideas.md` | Feature ideas (the In-Tray) |
-| `README.md` | Full project documentation |
+| `README.md` | Short introduction, with pictures |
+| `docs/Reference.md` | Full project documentation |
 | `uv.lock` | Lockfile |
 
 ## Architecture
