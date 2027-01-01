@@ -20,7 +20,7 @@ nanoseconds since 1970, and the log says which.
 NODE = {
     "label": "Read JSON",
     "category": "IO",
-    "version": "1.1",
+    "version": "1.2",
     "inputs": [],
     "outputs": [("table", "dataframe")],
 }

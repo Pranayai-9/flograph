@@ -19,12 +19,14 @@ reference them — `${env:API_TOKEN}` — so nothing sensitive is saved in the
 project. When the service is busy (429, or 500 and up) or can't be reached,
 the step waits as long as it is told to, or else 1, 2, 4 seconds, and asks
 again up to **Retries** times; a 4xx/5xx that survives that raises with the
-status and the first of the body. Needs the `httpx` package.
+status and the first of the body. A POST or PATCH is only sent again after a
+429 or 503, or when there was no connection: otherwise it may have arrived,
+and an order would be placed twice. Needs the `httpx` package.
 """
 NODE = {
     "label": "HTTP Request",
     "category": "Connect",
-    "version": "1.1",
+    "version": "1.2",
     "inputs": [
         ("body", "any", {"optional": True}),
         ("query", "any", {"optional": True}),

@@ -28,7 +28,7 @@ from PySide6.QtCore import QCoreApplication, QEventLoop
 from flograph import secrets, sources
 from flograph.core import clock, conditions, dates, file_names
 from flograph.core.bypass import passthrough
-from flograph.core.column_refs import find_outside_quotes
+from flograph.core.column_refs import as_typed, find_outside_quotes
 from flograph.core.headings import some
 from flograph.core.ports import is_flow
 from flograph.core.reportlinks import card_text, is_reader
@@ -122,6 +122,7 @@ class _Plan:
         #: them)`
         self.not_run: list[tuple[_Row, str, list[str]]] = []
         self.rows = self._rows()
+        self.single = job.get("count", 1) == 1
         self._dates_read_one_way()
 
         self.holds, unknown = headless.frame_members(graph)
@@ -293,8 +294,11 @@ class _Plan:
                     for _column, how, name in self._read_as_meant(
                             node, line, _conditions(node), line, "{}"):
                         if how == "=":
-                            self._find_no_other(node, "equals", name,
-                                                everybody)
+                            plain = self._plain(line)
+                            self._find_no_other(
+                                node, "equals", name, everybody,
+                                quoted=any(f"{quote}{name}{quote}" in plain
+                                           for quote in "'\""))
 
     def _leave_out(self, amiss: Callable[[_Row], str]) -> None:
         """Don't run the rows that something is amiss with."""
@@ -335,9 +339,11 @@ class _Plan:
         self._find_no_other(node, how, plain, everybody, text)
 
     def _find_no_other(self, node, how: str, plain: str,
-                       everybody: list[_Row], text: str = "") -> None:
+                       everybody: list[_Row], text: str = "",
+                       quoted: bool = False) -> None:
         """Don't run a row if a filter that looks for this finds the name of
-        another one as well."""
+        another one as well. `quoted`: it stands in quotes, under Conditions,
+        so that no number is made of it."""
         if not _WORD.search(plain):
             return
         fold = str if node.params.get("case_sensitive") else str.casefold
@@ -368,6 +374,27 @@ class _Plan:
         for row in everybody:
             name = _put(named, row.cells)
             names.setdefault(fold(name), {}).setdefault(name, row)
+        numbers: dict[float, list[str]] = {}    # 1,000 and 1000 are one
+        for name in names if how == "equals" and not quoted else ():
+            if (number := conditions.typed_number(name)) is not None:
+                numbers.setdefault(number, []).append(name)
+
+        def one_number(name: str) -> Optional[_Row]:
+            """Another whose name is the same number, if equals goes by it."""
+            alike = numbers.get(conditions.typed_number(name), ()) \
+                if numbers else ()
+            if len(alike) < 2:
+                return None
+            import pandas as pd
+
+            try:
+                found = conditions.mask(pd.Series(alike, dtype=object), "=",
+                                        name)
+            except ValueError:
+                return None         # the step itself says what is wrong
+            return next((next(iter(names[each].values()))
+                         for each, hit in zip(alike, found)
+                         if hit and each != name), None)
 
         def amiss(row: _Row) -> str:
             name = _put(named, row.cells)
@@ -384,7 +411,7 @@ class _Plan:
                     return (f"With Match set to {how}, [{node.label}] reads "
                             f"this cell as a pattern, and that doesn't find "
                             f"the name itself. {equals} If the cell is meant "
-                            f"as a pattern, write {column} matches "
+                            f"as a pattern, write {as_typed(column)} matches "
                             f'"{text}" under Conditions instead.')
                 other = next((its for finds, on in looks
                               for each, there, its in on
@@ -398,9 +425,18 @@ class _Plan:
             if other is not None:
                 return (f"With Match set to {how}, [{node.label}] would get "
                         f"what belongs to {other} as well. {equals} "
-                        f"If it is meant, write {column} "
+                        f"If it is meant, write {as_typed(column)} "
                         f"{'matches' if how == _PATTERN else how} "
                         f'"{text}" under Conditions instead.')
+            other = one_number(fold(name))
+            if other is not None:
+                return (f"[{node.label}] takes this name and that of {other} "
+                        f"for one number, so it would get what belongs to "
+                        f"both. " + (
+                            f'Write {as_typed(column)} = "{text}" under '
+                            f"Conditions instead, with the quotes." if text
+                            else "Put quotes round the name in its "
+                                 "Conditions."))
             other = next((row for each, row in names[fold(name)].items()
                           if each != name), None)
             return "" if other is None else (
@@ -421,7 +457,13 @@ class _Plan:
         try:
             meant = read(plain)
         except ValueError:
-            return []       # the cell is more than a name, such as a condition
+            # the cell is more than a name, such as a condition
+            if _WORD.sub("", plain).strip() and _WORD.search(plain):
+                self.unseen.append(
+                    f"[{node.label}] has {text}, and whether that can find "
+                    f"the lines of another one can't be seen beforehand. Put "
+                    f"the heading in `backticks` and the name in quotes.")
+            return []
         better = whole.format(_BARE.sub(
             lambda found: f'"{found[0]}"' if found[1] in self.cells
             else found[0], text))
@@ -683,6 +725,12 @@ class _Plan:
         if self.job["output"] not in ("", "result") and not self.outputs:
             notes.append(f"It has no Flow Output named {self.job['output']!r}, "
                          f"so there is no column value.")
+        made = outline.products(self.graph) & self.targets
+        if made and not self.single and not made & self.below:
+            notes.append(
+                f"What {some([self.graph.nodes[n].label for n in made], 5)} "
+                f"saves is the same for every row, so it is not in the column "
+                f"report.")
         return {
             "used": self.used,
             "kept": {name: "(hidden)" if secrets.is_secret_value(
@@ -766,6 +814,19 @@ def _is_list(text: str) -> bool:
         return False
 
 
+def _parsed(line: str) -> list:
+    """A condition, as it is read where the headings are known. Here they are
+    not, so `Sales and Marketing = Ann` is tried with the "and" as part of the
+    heading if it makes no sense without."""
+    try:
+        return conditions.parse_condition("", line)
+    except ValueError:
+        first = conditions.find_operator(line)
+        if not first or not first[0]:
+            raise
+        return conditions.parse_condition("", line, [first[0]])
+
+
 def _conditions(node) -> Callable[[str], list]:
     """How a step reads a line of its conditions, as (column, how, value). In
     a Conditional Column what comes after the => is no part of it."""
@@ -777,8 +838,8 @@ def _conditions(node) -> Callable[[str], list]:
                 if end < 0:
                     raise ValueError("no rule")     # the step says so itself
                 line = line[:end]
-            found += [clause[:3] for group in conditions.parse_condition(
-                "", line) for clause in [*group, ("or", "", "")]]
+            found += [clause[:3] for group in _parsed(line)
+                      for clause in [*group, ("or", "", "")]]
         return found
     return read
 
@@ -915,7 +976,8 @@ class _Work:
         self.values: dict[str, str] = {}
         self.known = secrets.spelt(secrets.of_a_run(self.graph))
         makers = outline.products(self.graph) & plan.targets
-        makers = makers & plan.below or makers
+        # one for everybody is no row's own, unless there is only one
+        makers = makers & plan.below or (makers if plan.single else set())
         #: the steps whose files a row is given: its reports if it has any
         self.shown = {n for n in makers if is_reader(self.graph.nodes[n])
                       } or makers

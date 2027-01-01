@@ -103,9 +103,17 @@ held until you Submit — see [[The Table Spreadsheet]].
   *append*, Write Excel with *add sheet* and Write SQLite take turns with it.
   Which branch comes first can differ from run to run. To fix the order, wire the steps'
   flow pins one after another.
-- **Read Excel (Folder)** keeps text cells as text: `007`, `1E5` and `NA` stay
-  as they are written. Read Excel itself takes text that looks like a number
-  for a number, unless **Column types** says otherwise.
+- **Codes in a workbook:** a column with a code typed as text in it, such as
+  `007` or `1E5`, stays text in every Excel step, and the Log says so. Other
+  text that looks like a number, such as `1234`, is taken for a number by Read
+  Excel, unless **Column types** says otherwise. Read Excel (Folder) keeps all
+  text cells as text, `NA` too.
+- **SQL Write** set to *upsert* stops if a row has nothing in a key column. A
+  database never counts a blank key as a match, so that row would be added
+  again on every run.
+- **HTTP Request** doesn't send a POST or PATCH again if it may have arrived,
+  so that no order is placed twice. It tries again only after a 429 or 503, or
+  when there was no connection.
 - **Dates in a JSON file** are often a count of seconds or milliseconds since
   1970. Read JSON and Read File work out which from its size, and the Log says
   what they took it for.

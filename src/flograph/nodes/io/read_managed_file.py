@@ -10,7 +10,7 @@ or Windows text. The log says which, unless it was UTF-8. With *Read as* set to
 text, an empty encoding means UTF-8.
 """
 NODE = {
-    "label": "Read Managed File", "category": "IO", "version": "1.4",
+    "label": "Read Managed File", "category": "IO", "version": "1.5",
     "card": "managed_reader",
     "inputs": [("folder", "object", {"suggest": ["flograph.io.managed_folder"]}),
                ("filename", "string", {"optional": True})],

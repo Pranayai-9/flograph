@@ -1413,3 +1413,103 @@ def test_a_plain_file_is_not_read_twice(monkeypatch, tmp_path):
     readers.read_csv(FakeContext(), str(path), **readers.csv_settings(
         {}, ",", "auto"))
     assert whole == [1, None]
+
+
+# ------------------------------------- what could go wrong without a word
+
+def _frame(came):
+    result = came[0]
+    return result if isinstance(result, pd.DataFrame) else next(
+        value for value in result.values() if isinstance(value, pd.DataFrame))
+
+
+@pytest.mark.parametrize("cells, came", [
+    (["007", "012", "100"], ["007", "012", "100"]),
+    (["1E5", "7"], ["1E5", "7"]), (["007", 12], ["007", "12"]),
+    (["1234", "5678"], [1234, 5678]), ([0, 1], [0, 1]),
+    (["0.5", "0.25"], [0.5, 0.25])])
+@pytest.mark.parametrize("kind", ["io.read_excel", "io.read_file"])
+def test_a_code_typed_as_text_in_a_workbook(registry, tmp_path, kind, cells,
+                                            came):
+    pytest.importorskip("openpyxl")
+    path = tmp_path / "codes.xlsx"
+    pd.DataFrame({"code": pd.Series(cells, dtype=object), "n": range(
+        len(cells))}).to_excel(path, index=False)
+    table = _frame(step(registry, kind, {"path": str(path)}))
+    assert list(table["code"]) == came and list(table["n"]) == [
+        *range(len(cells))]
+    # somebody who asks for numbers gets them
+    table = _frame(step(registry, kind, {
+        "path": str(path), "dtypes": "code = float64"}))
+    assert table["code"].dtype == "float64"
+
+
+@pytest.mark.parametrize("numbers, came", [
+    ([20260403, 20260404], ["2026-04-03", "2026-04-04"]),
+    ([20260403, None], ["2026-04-03", None]),
+    ([1775174400, 1775260800], ["2026-04-03", "2026-04-04"]),
+    ([1775174400 * 10**9], ["2026-04-03"]), ([2024, 2025], [
+        "2024-01-01", "2025-01-01"])])
+def test_whole_numbers_as_dates_are_not_in_1970(registry, tmp_path, numbers,
+                                                came):
+    import sqlite3
+
+    path = tmp_path / "days.db"
+    with sqlite3.connect(path) as base:
+        base.execute("create table t (d integer)")
+        base.executemany("insert into t values (?)", [(n,) for n in numbers])
+    base.close()
+    table = _frame(step(registry, "io.read_sqlite", {
+        "path": str(path), "source": "table", "table": "t",
+        "dtypes": "d = datetime64[ns]"}))
+    assert list(table["d"]) == [pd.NaT if day is None else pd.Timestamp(day)
+                                for day in came] or came[-1] is None \
+        and table["d"].isna().tolist() == [False, True]
+
+
+@pytest.mark.parametrize("heading, held, goes", [
+    ("Shipped", [0, 1, 1], False), ("Qty", [1, 2, 9], False),
+    ("Qty", [0, 1], False), ("Nr", [0, 1], True),
+    ("Pos", [1, 2, 3, 1, 2], True), ("Unnamed: 0", [0, 1], True)])
+def test_row_numbers_go_under_row_numbers(registry, tmp_path, heading, held,
+                                          goes):
+    path = tmp_path / "log.csv"
+    pd.DataFrame({heading: held, "v": 5}).to_csv(path, index=False)
+    before = path.read_bytes()
+    more = pd.DataFrame({"v": [8, 9]}, index=[3, 4])
+    ask = {"path": str(path), "mode": "append", "index": True}
+    if goes:
+        step(registry, "io.write_csv", ask, table=more)
+        assert pd.read_csv(path)["v"].tolist()[-2:] == [8, 9]
+    else:
+        with pytest.raises(ValueError, match="nothing was written"):
+            step(registry, "io.write_csv", ask, table=more)
+        assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("method, fault, times", [
+    ("POST", 500, 1), ("POST", 502, 1), ("PATCH", 504, 1), ("POST", 503, 3),
+    ("POST", 429, 3), ("GET", 500, 3), ("PUT", 500, 3),
+    ("POST", "ReadTimeout", 1), ("POST", "ConnectError", 3),
+    ("GET", "ReadTimeout", 3)])
+def test_what_may_have_arrived_is_not_sent_again(method, fault, times):
+    httpx = pytest.importorskip("httpx")
+    sent = []
+
+    def answer(request):
+        sent.append(request)
+        if isinstance(fault, str):
+            raise getattr(httpx, fault)("gone", request=request)
+        return httpx.Response(fault)
+
+    ctx = FakeContext()
+    with httpx.Client(transport=httpx.MockTransport(answer)) as client, \
+            pytest.MonkeyPatch.context() as patch:
+        patch.setattr(web, "pause", lambda ctx, seconds: None)
+        try:
+            assert web.send(ctx, client, method,
+                            "http://x.test/").status_code == fault
+        except httpx.TransportError as exc:
+            assert type(exc).__name__ == fault
+    assert len(sent) == times
+    assert any("not sent again" in line for line in ctx.logs) == (times == 1)

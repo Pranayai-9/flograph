@@ -14,7 +14,7 @@ have no headings, only the numbers 0, 1, 2.
 NODE = {
     "label": "Write CSV",
     "category": "IO",
-    "version": "1.1",
+    "version": "1.2",
     "inputs": [("table", "dataframe")],
     "outputs": [("table", "dataframe")],
 }
@@ -159,7 +159,9 @@ def _under_their_headings(ctx, table, path, own, index, how):
             nr = (nameless(mine)
                   and table.index.get_level_values(i).dtype.kind in "iu"
                   and [row[i].strip() for row in rows if row[i:]]
-                  in (["0"], ["0", "1"], ["1", "2"]))
+                  in (["0"], ["0", "1"], ["1", "2"])
+                  and (nameless(theirs) or _counts(path, i, under, theirs,
+                                                   how)))
             if nr and not nameless(theirs):
                 ctx.log(f"The row numbers go under {theirs!r}")
             elif not (nameless(theirs) or data(theirs)
@@ -207,6 +209,29 @@ def _under_their_headings(ctx, table, path, own, index, how):
             f"columns have")
     order = [at[n] for n in range(last)]
     return table if order == sorted(order) else table.iloc[:, order]
+
+
+def _counts(path, at, under, heading, how):
+    """Whether this column of the file holds row numbers, and not a yes/no or
+    a quantity that happens to begin with 0, 1 or 1, 2. They go up by one, and
+    start again where rows were added. With fewer than three the heading has
+    to say so."""
+    import pandas as pd
+
+    texts = pd.read_csv(
+        path, skiprows=under + 1, nrows=200, usecols=[at], **how | {
+            "header": None, "dtype": str, "keep_default_na": False}
+        ).iloc[:, 0].str.strip().tolist()
+    try:
+        numbers = [int(text) for text in texts if text]
+    except ValueError:
+        return False
+    if len(numbers) < 3:
+        return heading.strip(" .:").casefold() in {
+            "nr", "no", "#", "row", "rows", "index", "id", "line", "number",
+            "row number", "row no", "row nr"}
+    return numbers[2] == numbers[0] + 2 and all(
+        b == a + 1 or b == numbers[0] for a, b in zip(numbers, numbers[1:]))
 
 
 def _bytes(text, encoding):

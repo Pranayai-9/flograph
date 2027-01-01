@@ -1910,3 +1910,64 @@ rows_run._Work._do = one
     said = {re.search(r"Data read on [^<]*", page)[0]
             for page in written(flow).values()}
     assert len(written(flow)) == 5 and len(said) == 1
+
+
+# --------------------------------------- what is another one's (issue #248)
+
+def lines_of(flow, names, heading="customer", **params):
+    """A child that writes the lines of one of these names."""
+    flow.variables("customer = Nobody")
+    sales = flow.table([(heading, "text")], [[name] for name in names])
+    one = flow.add("flograph.transform.filter_rows", "One customer", sales,
+                   **params)
+    flow.add("flograph.io.write_csv", "Write", one, path="out/${customer}.csv")
+
+
+@pytest.mark.parametrize("params, run_them", [
+    ({"column": "customer", "match": "equals", "value": "${customer}"}, False),
+    ({"conditions": "customer = ${customer}"}, False),
+    ({"conditions": 'customer = "${customer}"'}, True)])
+def test_two_names_that_are_one_number(flow, params, run_them):
+    names = ["1,000", "1000", "Acme"]
+    lines_of(flow, names, **params)
+    came, _ctx = run(flow, names)
+    assert came["status"][2] == "done" or not run_them
+    assert came["status"][0] == ("done" if run_them else "not run")
+    if run_them:
+        assert written(flow)["1,000.csv"].split() == ["customer", '"1,000"']
+    else:
+        assert "for one number" in came["message"][0]
+        assert "quotes" in came["message"][0]
+
+
+def test_a_heading_with_and_in_it_is_looked_at_too(flow):
+    names = ["Smith", "Jones", "Smith or Jones"]
+    lines_of(flow, names, "Sales and Marketing",
+             conditions="Sales and Marketing = ${customer}")
+    came, _ctx = run(flow, names)
+    assert list(came["status"]) == ["done", "done", "not run"]
+    assert written(flow)["Smith.csv"].split("\n")[1] == "Smith"
+
+
+def test_the_advice_about_a_heading_with_a_hash_is_no_remark(flow):
+    names = ["Joanna", "Ann"]
+    lines_of(flow, names, "# no", column="# no", match="contains",
+             value="${customer}")
+    came, _ctx = run(flow, names)
+    assert 'write `# no` contains "${customer}" under' in came["message"][1]
+
+
+def test_a_file_for_everybody_is_no_rows_report(flow):
+    flow.variables("customer = Nobody")
+    sales = flow.table([("customer", "text")], [["Ann"], ["Bo"]])
+    flow.add("flograph.io.write_csv", "Everybody", sales, path="out/all.csv")
+    one = flow.add("flograph.transform.filter_rows", "One customer", sales,
+                   column="customer", match="equals", value="${customer}")
+    flow.add("flograph.scripting.flow_output", "Out", one, name="result")
+    came, ctx = run(flow, ["Ann", "Bo"])
+    assert list(came["status"]) == ["done", "done"]
+    assert list(came["report"]) == ["", ""]
+    assert any("Everybody saves is the same for every row" in line
+               for line in ctx.logs)
+    came, _ctx = run(flow, ["Ann"])             # then it is hers
+    assert came["report"][0].endswith("all.csv")

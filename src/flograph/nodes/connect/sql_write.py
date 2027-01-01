@@ -10,7 +10,10 @@ keep the credentials in a `.env` file and reference `${env:DATABASE_URL}`.
     replace  — drop it and recreate from this frame
     append   — add these rows to what's there
     upsert   — replace rows whose key columns already match, insert the rest
-               (needs **Key columns**)
+               (needs **Key columns**). A row with nothing in one of
+               those stops the step before anything is written: a database
+               never counts a blank key as a match, so the row would be added
+               again on every run
 
 `upsert` deletes the incoming key tuples then inserts, one transaction per
 chunk. It's portable across every dialect and needs no unique constraint,
@@ -20,7 +23,7 @@ into a staging table and `MERGE` in SQL.
 NODE = {
     "label": "SQL Write",
     "category": "Connect",
-    "version": "1.0",
+    "version": "1.1",
     "inputs": [("table", "dataframe")],
     "outputs": [("table", "dataframe")],
 }
@@ -70,6 +73,17 @@ def run(ctx, table):
             missing = [k for k in keys if k not in table.columns]
             if missing:
                 raise ValueError(f"key column(s) {missing} not in the table")
+            blank = table[keys].isna().any(axis=1)
+            if blank.any():
+                only = len(keys) == 1
+                raise ValueError(
+                    f"{int(blank.sum())} of {len(table)} rows have nothing in "
+                    f"{'the key column' if only else 'one of the key columns'} "
+                    f"{', '.join(keys)}, such as row "
+                    f"{int(blank.to_numpy().argmax()) + 1}, so nothing was "
+                    f"written. Without a key they would be added again on "
+                    f"every run. Fill them, or leave those rows out, with "
+                    f"Missing Values")
             _upsert(engine, table, tbl, schema, keys, chunk, ctx)
         else:
             table.to_sql(tbl, engine, schema=schema, if_exists=mode,

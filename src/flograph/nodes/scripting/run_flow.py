@@ -35,7 +35,7 @@ child's data is read once, and all the reports are made from it.
 NODE = {
     "label": "Run Flow",
     "category": "Scripting",
-    "version": "1.4",
+    "version": "1.5",
     "exclusive": True,
     "inputs": [("table", "dataframe", {"optional": True})],
     "outputs": [("value", "any")],

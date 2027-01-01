@@ -240,6 +240,21 @@ class TestSqlQueryWrite:
                        {"url": url, "mode": "table", "table": "u"})
         assert dict(zip(out["id"], out["v"])) == {1: 10, 2: 99, 3: 30}
 
+    @pytest.mark.parametrize("keys", ["id", "id, month"])
+    def test_upsert_stops_at_a_blank_key(self, registry, tmp_path, keys):
+        """The database never finds it again, so it was added on every run."""
+        pytest.importorskip("sqlalchemy")
+        ask = {"url": self._url(tmp_path), "table": "u", "keys": keys,
+               "if_exists": "upsert"}
+        table = pd.DataFrame({"id": ["a", None, "c"], "month": 1, "v": 1})
+        run_node(registry, "flograph.connect.sql_write", ask,
+                 table=table.dropna())
+        with pytest.raises(ValueError, match="1 of 3 rows .* such as row 2"):
+            run_node(registry, "flograph.connect.sql_write", ask, table=table)
+        out = run_node(registry, "flograph.connect.sql_query", {
+            "url": ask["url"], "mode": "table", "table": "u"})
+        assert list(out["id"]) == ["a", "c"]
+
     def test_no_url(self, registry):
         with pytest.raises(ValueError, match="no connection URL"):
             run_node(registry, "flograph.connect.sql_query", {"query": "SELECT 1"})

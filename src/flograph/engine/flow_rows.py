@@ -158,7 +158,7 @@ def _job(table, typed: dict[str, str], output: str) -> dict:
         "rows": [[at + 1, {name: of[name][at] for name in of},
                   [text[at] for text in texts.values()]]
                  for at in range(len(table))],
-        "output": output, "order": dates.order()}
+        "count": len(table), "output": output, "order": dates.order()}
 
 
 # ---------------------------------------------------------------- the rows

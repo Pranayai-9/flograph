@@ -13,30 +13,46 @@ from typing import Any, Iterator, Optional
 LONGEST_WAIT = 60.0
 
 
+_TAKEN = ("not sent again, because it may have arrived all the same. Look there "
+          "before you run this step again")
+
+
 def send(ctx, client, method: str, url: str, *, retries: int = 2, **request):
     """One request, sent again up to `retries` times while the service is
     busy (429, or any 5xx) or can't be reached. It waits as long as the
     reply's Retry-After says, else 1, 2, 4 seconds. The last reply is
-    returned whatever its status; a connection that never came raises."""
+    returned whatever its status; a connection that never came raises.
+
+    A POST or PATCH that the service may have taken is not sent again, or an
+    order could be placed twice: only where it said that it was too busy (429
+    or 503), or there was no connection at all."""
     import httpx
 
     # httpx puts `params` in place of the query the address itself has
     request["params"] = (httpx.URL(url).params.merge(request["params"])
                          if request.get("params") else None)
+    once = method.upper() in ("POST", "PATCH")
     for attempt in range(retries + 1):
         last = attempt == retries
         wait = min(2.0 ** attempt, LONGEST_WAIT)
         try:
             reply = client.request(method, url, **request)
         except httpx.TransportError as exc:
-            if last:
-                raise
             said = f"no answer ({exc or type(exc).__name__})"
+            taken = once and not isinstance(
+                exc, (httpx.ConnectError, httpx.ConnectTimeout))
+            if taken and not last:
+                ctx.log(f"{said}: {_TAKEN}")
+            if last or taken:
+                raise
         else:
             busy = reply.status_code == 429 or reply.status_code >= 500
             if last or not busy:
                 return reply
             said = f"the service said {reply.status_code}"
+            if once and reply.status_code not in (429, 503):
+                ctx.log(f"{said}: {_TAKEN}")
+                return reply
             asked = _retry_after(reply.headers.get("Retry-After"))
             if asked is not None:
                 wait = min(asked, LONGEST_WAIT)

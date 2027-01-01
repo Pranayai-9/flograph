@@ -24,7 +24,7 @@ text in all of them, so that 4000 is one code.
 NODE = {
     "label": "Read Excel",
     "category": "IO",
-    "version": "1.1",
+    "version": "1.2",
     "inputs": [],
     "outputs": [("table", "dataframe")],
 }

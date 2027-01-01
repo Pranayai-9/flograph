@@ -18,7 +18,7 @@ and format override the node defaults for mixed file types. The diagnostics
 output explains incomplete matches.
 """
 NODE = {
-    "label": "Lookup Chooser", "category": "Transform", "version": "1.3",
+    "label": "Lookup Chooser", "category": "Transform", "version": "1.4",
     "inputs": [("table", "dataframe"),
                ("rules", "dataframe", {"optional": True}),
                ("folder", "object", {"suggest": ["flograph.io.managed_folder"]})],

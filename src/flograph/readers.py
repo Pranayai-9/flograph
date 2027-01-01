@@ -621,6 +621,7 @@ def read_excel(ctx, path, *, sheet: Any = 0, engine: Optional[str] = None,
                  and not options.get("thousands"))
     out = []
     with pd.ExcelFile(source, engine=engine) as book:
+        codes = None if keep_text else _Codes(book)
         names = book.sheet_names if sheet is None else [sheet]
         if not names:
             raise ValueError(f"no sheets in {name or path}")
@@ -635,13 +636,63 @@ def read_excel(ctx, path, *, sheet: Any = 0, engine: Optional[str] = None,
             ctx.progress(at / len(names))
             notes = Notes()
             table = _sheet(notes, book, one, columns, types or {}, dates,
-                           keep_text, options)
+                           keep_text, options, codes)
             tell(ctx, [(f"sheet {one}" if sheet is None else "", notes)])
             out.append((one if sheet is None else None, table))
     return out
 
 
-def _sheet(notes, book, name, columns, types, dates, keep_text, options):
+class _Codes:
+    """Whether a sheet has a code that is text in the workbook and looks like a
+    number: 007, or 1E5. Pandas makes 7 of it, and nothing tells afterwards.
+    So this looks on while pandas takes the cells out."""
+
+    def __init__(self, book) -> None:
+        self.found = False
+        reader = getattr(book, "_reader", None)
+        take = getattr(reader, "get_sheet_data", None)
+        if take is None:
+            return
+
+        def look(*args, **kwargs):
+            rows = take(*args, **kwargs)
+            self.found = self.found or any(
+                isinstance(cell, str) and _CODE.fullmatch(cell)
+                for row in rows for cell in row)
+            return rows
+        reader.get_sheet_data = look
+
+
+#: 007 and 1E5 in a cell of text
+_CODE = re.compile(r"\s*(?:0\d+|\d+[eE]\d+)\s*")
+
+
+def _keep_codes(ctx, book, name, table, kinds, options):
+    """A column of a workbook with such a code in it, as the text it is."""
+    import pandas as pd
+
+    from .core.amounts import whole_text
+    typed = book.parse(name, **{
+        **options, "dtype": object, "keep_default_na": False,
+        "na_values": ["", *(options.get("na_values") or [])]})
+    if len(typed) != len(table) or len(typed.columns) != len(table.columns):
+        return
+    for at, label in enumerate(table.columns):
+        if label in kinds or not pd.api.types.is_numeric_dtype(
+                table.iloc[:, at]):
+            continue
+        cells = typed.iloc[:, at]
+        code = next((cell for cell in cells if isinstance(cell, str)
+                     and _CODE.fullmatch(cell)), None)
+        if code is not None:
+            table.isetitem(at, whole_text(cells).astype("str"))
+            ctx.log(f"'{headings.reads(label)}' has codes typed as text, such "
+                    f"as {code.strip()}, so it stays text. For numbers, name "
+                    f"it under Column types")
+
+
+def _sheet(notes, book, name, columns, types, dates, keep_text, options,
+           codes=None):
     # A range of letters goes through as it is; names are looked up.
     letters = ":" in columns and _LETTERS.fullmatch(columns)
     if letters:
@@ -661,6 +712,11 @@ def _sheet(notes, book, name, columns, types, dates, keep_text, options):
                            else _as_typed(table.iloc[:, at]))
     elif any(label not in asked for label in kinds):
         table = book.parse(name, dtype=kinds, **options)
+    if codes is not None and codes.found:
+        codes.found = False
+        if options.get("decimal", ".") == "." and not options.get("thousands"):
+            _keep_codes(notes, book, name, table, kinds, options)
+            codes.found = False
     if not letters and len(table.columns):      # a sheet may be empty
         table = pick(notes, table, columns)
     return _one_kind(notes, table)
@@ -1115,14 +1171,38 @@ def set_types(ctx, table, types: Optional[dict]):
         kind, cells, name = found[label], table.iloc[:, at], headings.reads(label)
         if kind in ("str", "string"):
             cells = whole_text(cells)
-        elif re.fullmatch(r"datetime64\[\w+\]", kind) and _kind(cells) == "text":
-            cells = _dates_or_times(ctx, cells, name)
+        elif re.fullmatch(r"datetime64\[\w+\]", kind):
+            if _kind(cells) == "text":
+                cells = _dates_or_times(ctx, cells, name)
+            elif _all_in_1970(cells, kind):     # 20260403, or seconds
+                table.isetitem(at, dates(ctx, table.iloc[:, [at]], f"`{name}`",
+                                         since_1970=True,
+                                         named="Column types").iloc[:, 0])
+                cells = table.iloc[:, at]
         try:
             table.isetitem(at, cells.astype(kind))
         except (TypeError, ValueError) as exc:
             raise ValueError(f"Column types: '{name}' can't be {kind}: "
                              f"{exc}") from exc
     return table
+
+
+def _all_in_1970(cells, kind: str) -> bool:
+    """Whether these numbers, counted in the unit of this type, all lie in the
+    year where counting starts. Then they count something else, such as
+    seconds, or are dates as digits."""
+    import pandas as pd
+
+    if (not pd.api.types.is_numeric_dtype(cells)
+            or pd.api.types.is_bool_dtype(cells)):
+        return False
+    filled = cells.dropna()
+    if not len(filled) or not (filled != 0).any():
+        return False
+    try:
+        return bool((filled.astype("int64").astype(kind).dt.year == 1970).all())
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 def pick(ctx, table, setting: Optional[str]):
@@ -1146,10 +1226,11 @@ def _dates_or_times(ctx, cells, name):
     return times
 
 
-def dates(ctx, table, setting: Optional[str], since_1970: bool = False):
+def dates(ctx, table, setting: Optional[str], since_1970: bool = False,
+          named: str = "Parse dates"):
     """The columns named in Parse dates, as dates, and a year as its 1
     January. `since_1970` is for a database, where a moment may be a number
-    of seconds."""
+    of seconds. `named`: the setting the columns stand in."""
     import pandas as pd
 
     from .core.amounts import whole_text
@@ -1157,7 +1238,7 @@ def dates(ctx, table, setting: Optional[str], since_1970: bool = False):
     from .core.losses import unread
 
     def elsewhere(said):
-        return f"{said} For that, take it out of Parse dates here."
+        return f"{said} For that, take it out of {named} here."
 
     columns = headings.find_all(table, setting, ctx, each=True)
     if columns:

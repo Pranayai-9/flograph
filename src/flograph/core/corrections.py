@@ -766,6 +766,35 @@ CORRECTIONS: tuple[Correction, ...] = (
     Correction("flograph.viz.chart_per_value_plotly", "2.5", "0.1.32",
                "When a Plotly Style, layout or chart rule changed an axis "
                "to or from a log scale, Min and Max still used the old scale."),
+    Correction("flograph.io.read_excel", "1.2", "0.1.32",
+               "A code held as text in the workbook, such as 007 or 1E5, "
+               "came in as the number 7 or 100000."),
+    Correction("flograph.io.read_file", "1.3", "0.1.32",
+               "A code held as text in a workbook, such as 007 or 1E5, came "
+               "in as the number 7 or 100000."),
+    Correction("flograph.io.read_managed_file", "1.5", "0.1.32",
+               "A code held as text in a workbook, such as 007 or 1E5, came "
+               "in as the number 7 or 100000."),
+    Correction("flograph.transform.lookup_chooser", "1.4", "0.1.32",
+               "A code held as text in a workbook, such as 007 or 1E5, came "
+               "in as the number 7 or 100000."),
+    Correction("flograph.io.read_json", "1.2", "0.1.32",
+               "Whole numbers such as 20260403, set to datetime64 under "
+               "Column types, came in as moments in 1970."),
+    Correction("flograph.io.read_sqlite", "1.2", "0.1.32",
+               "Whole numbers such as 20260403, set to datetime64 under "
+               "Column types, came in as moments in 1970."),
+    Correction("flograph.io.write_csv", "1.2", "0.1.32",
+               "With Write index on, rows added to a file could put their "
+               "row numbers under a column of the file's own, such as a "
+               "yes/no or a quantity, and are still in that file."),
+    Correction("flograph.connect.sql_write", "1.1", "0.1.32",
+               "With upsert, a row with nothing in a key column was added to "
+               "the database again on every run, and is still there."),
+    Correction("flograph.scripting.run_flow", "1.5", "0.1.32",
+               "With a table wired in, customers called 1,000 and 1000, or a "
+               "name with \"or\" in it, could get another one's lines, and "
+               "a file made for everybody stood in each row's report column."),
 )
 
 
