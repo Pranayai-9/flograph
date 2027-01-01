@@ -406,3 +406,23 @@ def test_two_editors_asking_at_once_let_flograph_end():
     done = subprocess.run([sys.executable, "-c", code], capture_output=True,
                           text=True, timeout=120)
     assert done.returncode == 0, done.stderr
+
+
+def test_completion_asks_again_when_its_helper_failed_once(monkeypatch):
+    import jedi
+
+    real, tries = jedi.Script, []
+
+    def script(*args, **kwargs):
+        tries.append(1)
+        if len(tries) == 1:
+            raise jedi.InternalError("the helper has gone")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(jedi, "Script", script)
+    from flograph.ui.editor.completion import JediWorker
+
+    worker, got = JediWorker(), []
+    worker.completions_ready.connect(lambda _id, found: got.append(found))
+    worker.complete(0, "import os\nos.getc", 2, 7)
+    assert "getcwd" in dict(got[0]) and len(tries) == 2

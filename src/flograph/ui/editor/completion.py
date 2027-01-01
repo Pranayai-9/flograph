@@ -77,6 +77,17 @@ def _environment():
         return None         # completion is optional; jedi picks for itself
 
 
+def _answer(question):
+    """What jedi says, or None. Its helper process can fail as it starts, on
+    a busy PC, and the next question gets a new one: so ask twice."""
+    for _ in range(2):
+        try:
+            return question()
+        except Exception:
+            pass            # completion is optional
+    return None
+
+
 class JediWorker(QObject):
     completions_ready = Signal(int, object)  # request_id, [(name, suffix)]
     signatures_ready = Signal(int, str)      # request_id, text
@@ -92,18 +103,16 @@ class JediWorker(QObject):
     def complete(self, request_id: int, source: str, line: int, col: int) -> None:
         if request_id < self.latest:
             return
-        payload: list[tuple[str, str]] = []
         with _one_at_a_time:
             if request_id < self.latest:
                 return              # overtaken while another editor asked
-            try:
+            def ask():
                 import jedi
-                completions = jedi.Script(
+                found = jedi.Script(
                     source, environment=_environment()).complete(line, col)
-                payload = [(c.name, c.complete or "") for c in
-                           completions[:MAX_COMPLETIONS]]
-            except Exception:
-                pass
+                return [(c.name, c.complete or "") for c in
+                        found[:MAX_COMPLETIONS]]
+            payload = _answer(ask) or []
         try:
             self.completions_ready.emit(request_id, payload)
         except RuntimeError:
@@ -113,19 +122,16 @@ class JediWorker(QObject):
     def signatures(self, request_id: int, source: str, line: int, col: int) -> None:
         if request_id < self.latest:
             return
-        text = ""
         with _one_at_a_time:
             if request_id < self.latest:
                 return
-            try:
+            def ask():
                 import jedi
-                sigs = jedi.Script(
+                found = jedi.Script(
                     source, environment=_environment()
                 ).get_signatures(line, col)
-                if sigs:
-                    text = sigs[0].to_string()
-            except Exception:
-                pass
+                return found[0].to_string() if found else ""
+            text = _answer(ask) or ""
         try:
             self.signatures_ready.emit(request_id, text)
         except RuntimeError:
