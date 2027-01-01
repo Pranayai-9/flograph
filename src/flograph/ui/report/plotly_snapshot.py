@@ -180,7 +180,7 @@ class _Snapshotter:
             from PySide6.QtWidgets import QApplication
             if QApplication.instance() is None:
                 return None      # no app yet; try again later, not broken
-            from ..webprofile import new_view
+            from ..webprofile import keep_awake, new_view
 
             if time.monotonic() < self._retry_at:
                 return None      # a page just failed; not again so soon
@@ -190,6 +190,8 @@ class _Snapshotter:
             view.resize(1200, 800)
             self._release_on_quit(view)
             view.load(self._shell_url())
+            # for good: between charts this page has nothing to do
+            keep_awake(view)
         except ImportError:
             self._broken = True
             return None
@@ -382,10 +384,11 @@ class _Snapshotter:
             from PySide6.QtWidgets import QApplication
             if QApplication.instance() is None:
                 return
-            from ..webprofile import new_view
+            from ..webprofile import keep_awake, new_view
             view = new_view()
             view.resize(1200, 800)
             view.load(self._shell_url())
+            keep_awake(view)
         except ImportError:
             self._broken = True
             self._pump()

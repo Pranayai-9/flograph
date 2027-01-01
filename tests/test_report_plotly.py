@@ -79,6 +79,81 @@ class TestGeometry:
         assert scale == MAX_IMAGE_SCALE
 
 
+def _priority(view):
+    """The Windows priority class of the process drawing `view`'s page."""
+    import psutil
+    return psutil.Process(view.page().renderProcessPid()).nice()
+
+
+class TestTheHiddenPageIsNotStarved:
+    """Windows runs a page Chromium believes nobody can see at idle
+    priority: it gets only the CPU time nothing else wants. With every core
+    busy, by a flow or another program, the page did not load inside its
+    twenty seconds and the report had no chart in it."""
+
+    def _seen_while(self, monkeypatch, module, name):
+        """What the page looked like each time `module.name` waited on it."""
+        import sys
+        seen, real = [], getattr(module, name)
+
+        def spy(view, *args):
+            answer = real(view, *args)
+            seen.append((view.page().isVisible(),
+                         _priority(view) if sys.platform == "win32" else None))
+            return answer
+        monkeypatch.setattr(module, name, spy)
+        return seen
+
+    def _assert_awake(self, seen):
+        import sys
+        assert seen and all(visible for visible, _ in seen)
+        if sys.platform == "win32":
+            import psutil
+            assert {nice for _, nice in seen} == {psutil.NORMAL_PRIORITY_CLASS}
+
+    def test_drawing_now(self, qapp, figure, monkeypatch):
+        monkeypatch.setattr(plotly_snapshot, "_SNAPSHOTTER",
+                            plotly_snapshot._Snapshotter())
+        plotly_snapshot.clear_cache()
+        seen = self._seen_while(monkeypatch, plotly_snapshot, "_await_js")
+        if plotly_snapshot.snapshot(figure, 600, 400) is None:
+            pytest.skip("no Qt WebEngine to draw with here")
+        self._assert_awake(seen)
+
+    def test_drawing_in_the_background(self, qapp, qtbot, figure, monkeypatch):
+        drawer = plotly_snapshot._Snapshotter()
+        monkeypatch.setattr(plotly_snapshot, "_SNAPSHOTTER", drawer)
+        plotly_snapshot.clear_cache()
+        ready = []
+        with plotly_snapshot.deferred(lambda: ready.append(True)):
+            plotly_snapshot.snapshot(figure, 600, 400)
+        qtbot.waitUntil(lambda: bool(ready), timeout=45000)
+        if drawer._view is None:
+            pytest.skip("no Qt WebEngine to draw with here")
+        import sys
+        self._assert_awake([(drawer._view.page().isVisible(),
+                             _priority(drawer._view)
+                             if sys.platform == "win32" else None)])
+
+    def test_a_picture_of_a_web_card(self, qapp, monkeypatch):
+        """Awake for the picture only: the card's page may well be animated,
+        and would go on using the CPU for as long as flograph is open."""
+        from flograph.ui.report import html_snapshot
+        drawer, seen = html_snapshot._Snapshotter(), []
+        real = drawer._pdf
+
+        def pdf(view, *args):
+            import sys
+            seen.append((view.page().isVisible(),
+                         _priority(view) if sys.platform == "win32" else None))
+            return real(view, *args)
+        monkeypatch.setattr(drawer, "_pdf", pdf)
+        if drawer.png("<p>hello</p>", 200, 100) is None:
+            pytest.skip("no Qt WebEngine to draw with here")
+        self._assert_awake(seen)
+        assert not drawer._view.page().isVisible()
+
+
 class TestSnapshot:
     """Real Chromium, real plotly.js, no kaleido."""
 

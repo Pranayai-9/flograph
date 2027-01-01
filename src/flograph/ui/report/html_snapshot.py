@@ -167,9 +167,11 @@ class _Snapshotter:
             state["ok"] = bool(ok)
             loop.quit()
 
+        from ..webprofile import keep_awake
         view.loadFinished.connect(finished)
         try:
             view.load(QUrl.fromLocalFile(str(path)))
+            keep_awake(view)
             _wait(loop, LOAD_TIMEOUT_MS)
         finally:
             view.loadFinished.disconnect(finished)
@@ -217,6 +219,10 @@ class _Snapshotter:
             return None
         finally:
             self._busy = False
+            # back to idle: the card's page may be animated, and would go on
+            # using the CPU for as long as flograph is open
+            from ..webprofile import keep_awake
+            keep_awake(view, False)
         if not pdf:
             return None
         return self._raster(pdf, width, height, scale)

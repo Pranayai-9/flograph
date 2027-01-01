@@ -205,6 +205,25 @@ def profile():
     return _profile
 
 
+def keep_awake(view, on: bool = True) -> None:
+    """Have Chromium treat a page nobody can see as one somebody is using.
+
+    It asks the system to run a hidden page's process at idle priority, and
+    Windows takes that literally: the page gets only the CPU time nothing
+    else wants. Right for a card scrolled out of sight, wrong for a page that
+    is hidden because it exists to draw a picture. With every core busy, by a
+    flow or by another program, that one stopped loading altogether, and a
+    report came out with its charts missing.
+
+    **Call it after `load()`.** Qt builds the page on its first load and
+    quietly ignores this before then.
+    """
+    try:
+        view.page().setVisible(on)
+    except Exception:
+        pass        # only ever a matter of speed
+
+
 def new_view(parent=None):
     """A QWebEngineView on this process's own profile.
 
