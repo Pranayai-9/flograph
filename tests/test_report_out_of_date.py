@@ -21,8 +21,9 @@ pytestmark = pytest.mark.usefixtures("plain_chart_pictures")
 
 SAVE = "flograph.io.save_report"
 
-#: the 5th of March 2026, at ten past nine in the morning, by the PC's clock
-WHEN = time.mktime((2026, 3, 5, 9, 10, 0, 0, 0, -1))
+#: the 5th of March, at ten past nine in the morning, by the PC's clock. Of this
+#: year, whichever that is: a date of another year is written with its year.
+WHEN = time.mktime((time.localtime().tm_year, 3, 5, 9, 10, 0, 0, 0, -1))
 NOTE = "out of date, from 5 Mar 09:10"
 
 SOURCE = """
