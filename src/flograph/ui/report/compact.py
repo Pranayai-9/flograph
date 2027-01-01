@@ -33,6 +33,16 @@ list's items sat twice as far apart as a top-level one's, at any depth, under
 any theme or none. The rule is corrected where it is written: a list inside
 an item reads as normal text again.
 
+The last is the page's font. Qt writes a general family as if it were a
+font's name, `font-family:'sans-serif'`, and to a browser a name in quotes is
+a font called that: there is none, so the text fell to the browser's own
+font, Times New Roman on Windows, wherever a theme did not put it right (none
+did in a list). Qt's stylesheet gets two rules for it: such text takes the
+page's font, and code a font of even width. They are written with `:where`,
+which weighs nothing, so any rule of a theme's or a user's still wins. The
+page's own font moves from the body's style into that stylesheet for the same
+reason, with others behind it for a reader who doesn't have it.
+
 What a theme reads stays as it was. The themes pick out Qt's markup by the
 text of its inline styles (`[style*="margin-left:40px; margin-right:40px"]`
 for a quote, `[style*=" color:"]` for a span that has a colour of its
@@ -75,6 +85,17 @@ _INDENTED = re.compile(r"text-indent:\s*(?!0(?:px)?\s*(?:;|$|\"))", re.I)
 _PRE_WRAP = "p, li { white-space: pre-wrap; }"
 _PRE_WRAP_MENDED = _PRE_WRAP + " li > ul, li > ol { white-space: normal; }"
 
+#: A general family in quotes, read as what it says (see the docstring).
+_FAMILIES = (
+    """ :where([style*="font-family:'sans-serif'"]) """
+    "{ font-family: inherit !important; }"
+    """ :where([style*="font-family:'monospace'"]) """
+    '{ font-family: "Cascadia Mono", Consolas, Menlo, "DejaVu Sans Mono", '
+    "monospace !important; }")
+
+#: The font Qt gives the page, in the body's own style.
+_BODY_FONT = re.compile(r"(<body\b[^<>]*?style=\")\s*font-family:([^;\"]*);")
+
 
 def compact_qt_html(html: str) -> str:
     """`html` (QTextDocument.toHtml's) with its inline styles shortened —
@@ -85,7 +106,14 @@ def compact_qt_html(html: str) -> str:
         style = _compact_style(match.group(2), drop_indent)
         return match.group(1) + style + match.group(3)
 
-    html = _STYLE_ATTR.sub(one, html).replace(_PRE_WRAP, _PRE_WRAP_MENDED, 1)
+    html = _STYLE_ATTR.sub(one, html)
+    mended = _PRE_WRAP_MENDED + _FAMILIES
+    body = _BODY_FONT.search(html)
+    if body is not None and _PRE_WRAP in html:
+        html = html[:body.end(1)] + html[body.end():]
+        mended += (f" body {{ font-family: {body.group(2).strip()}, system-ui, "
+                   '"Segoe UI", "Noto Sans", sans-serif; }')
+    html = html.replace(_PRE_WRAP, mended, 1)
     # an attribute left with nothing in it
     return html.replace(' style=""', "")
 

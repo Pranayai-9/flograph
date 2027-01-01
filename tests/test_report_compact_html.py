@@ -187,3 +187,32 @@ def test_nested_list_does_not_inherit_pre_wrap():
     assert out.count("white-space: pre-wrap") == 1  # Qt's rule, kept
     assert "li > ul, li > ol { white-space: normal; }" in out
     assert out.count("li > ul") == 1  # said once, not once per list
+
+
+class TestTheFont:
+    """Qt writes a general family in quotes, which a browser reads as the
+    name of a font nobody has: a page with no theme was in Times New Roman,
+    and so was every list under a theme (flograph issue #268)."""
+
+    PAGE = ("<html><head><style type=\"text/css\">\n"
+            "p, li { white-space: pre-wrap; }\n</style></head>"
+            "<body style=\" font-family:'Segoe UI'; font-size:9pt;\">"
+            "<li style=\" font-family:'sans-serif'; font-size:11pt;\">a</li>"
+            "</body></html>")
+
+    def test_text_takes_the_pages_font(self):
+        out = compact_qt_html(self.PAGE)
+        assert (""":where([style*="font-family:'sans-serif'"]) """
+                "{ font-family: inherit !important; }") in out
+        # what a theme looks for is still there
+        assert "<li style=\" font-family:'sans-serif'; font-size:11pt;\">" in out
+
+    def test_the_pages_own_font_gives_way_to_a_users_rule(self):
+        # in the body's own style it outranked `body { font-family: … }`
+        out = compact_qt_html(self.PAGE)
+        assert '<body style=" font-size:9pt;">' in out
+        assert "body { font-family: 'Segoe UI', system-ui," in out
+
+    def test_a_page_without_qts_stylesheet_keeps_its_font(self):
+        out = compact_qt_html(self.PAGE.replace("pre-wrap", "normal"))
+        assert "<body style=\" font-family:'Segoe UI'; font-size:9pt;\">" in out

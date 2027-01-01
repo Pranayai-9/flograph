@@ -190,6 +190,23 @@ class TestBundledExamples:
         assert wait_run(qtbot, window.engine)
         assert window.engine.cache.outputs_for(node.id)["value"] == 42
 
+    def test_the_example_reports_open_as_themed_web_pages(self, window):
+        """What a report looks like at its best is what an example shows.
+        Three are about paper: page setup, a story printed, a statement."""
+        paper = {"15_report_page.flograph", "27_a_story_that_scrolls.flograph",
+                 "46_report_for_one_customer.flograph"}
+        root = Path(str(importlib.resources.files("flograph.templates")))
+        seen = set()
+        for path in sorted(root.glob("*.flograph")):
+            window._open_example(path)
+            for page in window.graph.pages.values():
+                if page.kind != "report" or path.name in paper:
+                    continue
+                seen.add(path.name)
+                assert page.preview_mode == "web", path.name
+                assert page.custom_css, path.name
+        assert len(seen) >= 9
+
     def test_a_report_for_one_customer_and_then_for_each(
             self, qtbot, window, tmp_path, monkeypatch):
         """Both save into the user's own folder, which is another one here."""
